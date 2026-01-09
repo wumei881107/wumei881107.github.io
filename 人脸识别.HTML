@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>百度人脸识别体验网页</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+        .container {
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 30px;
+            background-color: #f8f9fa;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #2f5496;
+            margin-bottom: 30px;
+        }
+        .upload-area {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        #file-input {
+            display: none;
+        }
+        .upload-btn {
+            padding: 12px 30px;
+            background-color: #2f5496;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+        .upload-btn:hover {
+            background-color: #1e3a6e;
+        }
+        .preview-area {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        #face-preview {
+            max-width: 400px;
+            max-height: 400px;
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            display: none;
+            margin: 0 auto;
+        }
+        .recognize-btn {
+            padding: 12px 40px;
+            background-color: #00b42a;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-bottom: 30px;
+        }
+        .recognize-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .result-area {
+            padding: 20px;
+            background-color: white;
+            border-radius: 8px;
+            border: 1px solid #eee;
+            display: none;
+        }
+        .result-area h3 {
+            color: #333;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+        }
+        .result-item {
+            margin: 10px 0;
+            font-size: 15px;
+            color: #555;
+        }
+        .result-item span {
+            font-weight: bold;
+            color: #2f5496;
+            margin-right: 8px;
+        }
+        .tip {
+            text-align: center;
+            color: #999;
+            font-size: 14px;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>百度人脸识别体验</h1>
+        
+        <div class="upload-area">
+            <button class="upload-btn" onclick="document.getElementById('file-input').click()">选择人脸图片</button>
+            <input type="file" id="file-input" accept="image/jpeg,image/png,image/jpg" />
+            <p class="tip">支持JPG、PNG格式，建议人脸清晰正面</p>
+        </div>
+        
+        <div class="preview-area">
+            <img id="face-preview" alt="人脸预览图" />
+        </div>
+        
+        <div style="text-align: center;">
+            <button class="recognize-btn" id="recognize-btn" disabled onclick="recognizeFace()">开始人脸识别</button>
+        </div>
+        
+        <div class="result-area" id="result-area"></div>
+    </div>
+
+    <script>
+        // 配置项 - 替换为你自己的百度智能云API Key和Secret Key
+        const API_KEY = "vloFY0o878AdhB0BUhAYaZ1b";
+        const SECRET_KEY = "BBYVfGox3AZ8A9Qz7Xeib1pO8xOlUeOi";
+        
+        // 全局变量存储Access Token和图片Base64编码
+        let accessToken = "";
+        let imageBase64 = "";
+        
+        // 页面加载时先获取Access Token
+        window.onload = async function() {
+            try {
+                accessToken = await getAccessToken();
+                console.log("Access Token获取成功：", accessToken);
+            } catch (error) {
+                alert("Access Token获取失败：" + error.message);
+                console.error(error);
+            }
+        };
+        
+        // 监听文件选择，预览图片并转换为Base64
+        document.getElementById("file-input").addEventListener("change", function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            // 预览图片
+            reader.onload = function(event) {
+                const previewImg = document.getElementById("face-preview");
+                previewImg.src = event.target.result;
+                previewImg.style.display = "block";
+                
+                // 转换为Base64（去除文件头，符合百度API要求）
+                imageBase64 = event.target.result.split(",")[1];
+                
+                // 启用识别按钮
+                document.getElementById("recognize-btn").disabled = false;
+            };
+            
+            reader.readAsDataURL(file);
+        });
+        
+        /**
+         * 获取百度API Access Token
+         */
+        async function getAccessToken() {
+            const url = `https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=${API_KEY}&client_secret=${SECRET_KEY}`;
+            
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+                }
+            });
+            
+            const data = await response.json();
+            
+            if (data.access_token) {
+                return data.access_token;
+            } else {
+                throw new Error(data.error_description || "获取Access Token失败，请检查API Key和Secret Key");
+            }
+        }
+        
+        /**
+         * 调用百度人脸识别接口，处理并展示结果
+         */
+        async function recognizeFace() {
+            if (!accessToken || !imageBase64) {
+                alert("请先选择人脸图片并等待Access Token加载完成");
+                return;
+            }
+            
+            const recognizeBtn = document.getElementById("recognize-btn");
+            recognizeBtn.disabled = true;
+            recognizeBtn.innerText = "识别中...";
+            
+            try {
+                // 百度人脸检测接口地址
+                const url = `https://aip.baidubce.com/rest/2.0/face/v3/detect?access_token=${accessToken}`;
+                
+                // 构造请求参数
+                const requestData = {
+                    image: imageBase64,
+                    image_type: "BASE64",
+                    face_field: "age,gender,expression,beauty,face_shape", // 需要返回的人脸属性
+                    max_face_num: 1
+                };
+                
+                const response = await fetch(url, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json; charset=UTF-8"
+                    },
+                    body: JSON.stringify(requestData)
+                });
+                
+                const data = await response.json();
+                console.log("接口返回数据：", data);
+                
+                // 处理返回结果
+                if (data.error_code === 0) {
+                    renderResult(data.result.face_list[0]);
+                } else {
+                    throw new Error(`识别失败：${data.error_msg}（错误码：${data.error_code}）`);
+                }
+            } catch (error) {
+                alert(error.message);
+                console.error(error);
+            } finally {
+                recognizeBtn.disabled = false;
+                recognizeBtn.innerText = "开始人脸识别";
+            }
+        }
+        
+        /**
+         * 渲染人脸识别结果到页面
+         */
+        function renderResult(faceData) {
+            const resultArea = document.getElementById("result-area");
+            resultArea.style.display = "block";
+            
+            // 格式化数据
+            const gender = faceData.gender.type === "male" ? "男" : "女";
+            const expression = getExpressionText(faceData.expression.type);
+            const faceShape = getFaceShapeText(faceData.face_shape.type);
+            
+            // 拼接结果HTML
+            const resultHtml = `
+                <h3>人脸识别结果</h3>
+                <div class="result-item"><span>年龄：</span>${faceData.age} 岁</div>
+                <div class="result-item"><span>性别：</span>${gender}（置信度：${(faceData.gender.probability * 100).toFixed(2)}%）</div>
+                <div class="result-item"><span>表情：</span>${expression}（置信度：${(faceData.expression.probability * 100).toFixed(2)}%）</div>
+                <div class="result-item"><span>颜值评分：</span>${faceData.beauty.toFixed(2)} 分（满分100）</div>
+                <div class="result-item"><span>脸型：</span>${faceShape}（置信度：${(faceData.face_shape.probability * 100).toFixed(2)}%）</div>
+            `;
+            
+            resultArea.innerHTML = resultHtml;
+        }
+        
+        /**
+         * 转换表情类型为中文文本
+         */
+        function getExpressionText(type) {
+            const expressionMap = {
+                "none": "无表情",
+                "smile": "微笑",
+                "laugh": "大笑"
+            };
+            return expressionMap[type] || "未知表情";
+        }
+        
+        /**
+         * 转换脸型类型为中文文本
+         */
+        function getFaceShapeText(type) {
+            const faceShapeMap = {
+                "square": "方形脸",
+                "triangle": "三角形脸",
+                "oval": "椭圆形脸",
+                "heart": "心形脸",
+                "round": "圆形脸"
+            };
+            return faceShapeMap[type] || "未知脸型";
+        }
+    </script>
+</body>
+</html>
